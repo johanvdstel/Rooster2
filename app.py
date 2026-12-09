@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 # ===== versie =======================
 #
-__version__ = "3.6.7.6"
-# korte diensten op dinsdag
+__version__ = "3.6.7.7"
+# Jaarovergang in de roosterweken
 # ====================================
 #
 # ====================================
@@ -1019,7 +1019,6 @@ def build_empty_matrix(slots: Dict[str, List[Tuple[str, str]]],
                        tz_str: str,
                        days_subset=None,
                        horizon_weeks_if_empty=4,
-                       week_label_style: str = "short",
                        weeks_pairs=None,
                        week_mondays=None) -> pd.DataFrame:
     if weeks_pairs is None or week_mondays is None:
@@ -1027,7 +1026,7 @@ def build_empty_matrix(slots: Dict[str, List[Tuple[str, str]]],
 
     def week_label(pair: Tuple[int, int]) -> str:
         y, w = pair
-        return f"{y}-W{w:02d}" if week_label_style == "iso" else f"Week {w}"
+        return f"{y}-W{w:02d}"
 
     days_to_use = DAYS_NL if days_subset is None else [d for d in DAYS_NL if d in days_subset]
     rows = []
@@ -1059,14 +1058,12 @@ def build_roster_matrix(
     weeks_pairs,
     week_mondays,
     tz_str: str,
-    week_label_style: str,
 ) -> pd.DataFrame:
     return build_empty_matrix(
         slots=slots,
         tz_str=tz_str,
         days_subset=days_subset,
         horizon_weeks_if_empty=4,
-        week_label_style=week_label_style,
         weeks_pairs=weeks_pairs,
         week_mondays=week_mondays,
     )
@@ -1139,8 +1136,7 @@ def build_activities_calendar_matrix(df_activities):
 # ====================================
 
 def fill_names(matrix: pd.DataFrame, df: pd.DataFrame,
-               slots: Dict[str, List[Tuple[str, str]]],
-               week_label_style: str) -> List[str]:
+               slots: Dict[str, List[Tuple[str, str]]]) -> List[str]:
     """
     Plaats namen in alle slots waarmee de dienst overlapt.
     Retourneert waarschuwingen voor diensten die niet geplaatst konden worden.
@@ -1170,7 +1166,7 @@ def fill_names(matrix: pd.DataFrame, df: pd.DataFrame,
         except Exception:
             continue
 
-        col = f"{y}-W{w:02d}" if week_label_style == "iso" else f"Week {w}"
+        col = f"{y}-W{w:02d}"
         if col not in matrix.columns:
             continue
 
@@ -1211,13 +1207,9 @@ def fill_names(matrix: pd.DataFrame, df: pd.DataFrame,
     return warnings_list
 
 
-def fill_manual(matrix: pd.DataFrame, annotations, slots: Dict[str, List[Tuple[str, str]]],
-                week_label_style: str):
-    def week_label(y, w):
-        return f"{y}-W{w:02d}" if week_label_style == "iso" else f"Week {w}"
-
+def fill_manual(matrix: pd.DataFrame, annotations, slots: Dict[str, List[Tuple[str, str]]]):
     for a in annotations:
-        label = week_label(a["iso_year"], a["iso_week"])
+        label = f'{a["iso_year"]}-W{a["iso_week"]:02d}'
         if label not in matrix.columns:
             continue
 
@@ -1242,7 +1234,6 @@ def fill_manual(matrix: pd.DataFrame, annotations, slots: Dict[str, List[Tuple[s
 def fill_schedule_items(
     matrix: pd.DataFrame,
     match_index,
-    week_label_style: str,
     slots: Dict[str, List[Tuple[str, str]]],
     activities_overlap_index: Optional[
         Dict[tuple, List[Tuple[int, str]]]
@@ -1258,7 +1249,7 @@ def fill_schedule_items(
     Activiteiten met tijd 00:00 worden als gehele-dagactiviteit
     weergegeven met een kalender-icoon.
     """
-    cols = list(matrix.columns)
+    weeks = {label: tuple(map(int, label.split("-W"))) for label in matrix.columns}
 
     if activities_overlap_index is None:
         activities_overlap_index = {}
@@ -1276,22 +1267,7 @@ def fill_schedule_items(
         if slot_start < 0 or slot_end <= slot_start:
             continue
 
-        for label in cols:
-            if week_label_style == "iso":
-                try:
-                    parts = label.split("-W")
-                    year = int(parts[0])
-                    week = int(parts[1])
-                except Exception:
-                    continue
-            else:
-                try:
-                    week = int(label.split()[1])
-                except Exception:
-                    continue
-
-                year = now_naive_in_tz(TZ).isocalendar().year
-
+        for label, (year, week) in weeks.items():
             key_index = (year, week, dag)
 
             if regel == "Wedstrijden":
@@ -1392,7 +1368,6 @@ def fill_schedule_items(
 def apply_afgeschermd_overrides(matrix: pd.DataFrame,
                                  overrides: dict,
                                  location: str,
-                                 week_label_style: str,
                                  debug: bool = False) -> List[str]:
     debug_lines = []
     applied_count = 0
@@ -1405,15 +1380,7 @@ def apply_afgeschermd_overrides(matrix: pd.DataFrame,
         for col in matrix.columns:
             cell = matrix.loc[(dag, van, tot, regel), col]
 
-            try:
-                if week_label_style == "iso":
-                    y, w = map(int, col.split("-W"))
-                else:
-                    w = int(col.split()[1])
-                    y = now_naive_in_tz(TZ).isocalendar().year
-            except Exception:
-                continue
-
+            y, w = map(int, col.split("-W"))
             try:
                 monday = pd.Timestamp.fromisocalendar(y, w, 1)
                 date = (monday + pd.Timedelta(days=DAYS_NL.index(dag))).strftime("%Y-%m-%d")
@@ -1782,7 +1749,6 @@ def make_excel(df_bar, df_ck, annotations,
         weeks_pairs,
         week_mondays,
         TZ,
-        WEEK_LABEL,
     )
 
     matrix_ck = build_roster_matrix(
@@ -1791,11 +1757,10 @@ def make_excel(df_bar, df_ck, annotations,
         weeks_pairs,
         week_mondays,
         TZ,
-        WEEK_LABEL,
     )
 
-    warn_bar = fill_names(matrix_bar, df_bar, bar_slots, WEEK_LABEL)
-    warn_ck = fill_names(matrix_ck, df_ck, ck_slots, WEEK_LABEL)
+    warn_bar = fill_names(matrix_bar, df_bar, bar_slots)
+    warn_ck = fill_names(matrix_ck, df_ck, ck_slots)
     placement_warnings.extend(warn_bar)
     placement_warnings.extend(warn_ck)
 
@@ -1807,10 +1772,10 @@ def make_excel(df_bar, df_ck, annotations,
         overrides, override_warnings, override_error, override_debug = load_afgeschermd_overrides_from_dropbox(debug_fetch)
 
         override_debug.extend(
-            apply_afgeschermd_overrides(matrix_bar, overrides, "bar", WEEK_LABEL, debug_fetch)
+            apply_afgeschermd_overrides(matrix_bar, overrides, "bar", debug_fetch)
         )
         override_debug.extend(
-            apply_afgeschermd_overrides(matrix_ck, overrides, "ck", WEEK_LABEL, debug_fetch)
+            apply_afgeschermd_overrides(matrix_ck, overrides, "ck", debug_fetch)
         )
 
     annotations_bar = [
@@ -1823,8 +1788,8 @@ def make_excel(df_bar, df_ck, annotations,
         if a.get("location") == "ck"
     ]
 
-    fill_manual(matrix_bar, annotations_bar, bar_slots, WEEK_LABEL)
-    fill_manual(matrix_ck, annotations_ck, ck_slots, WEEK_LABEL)
+    fill_manual(matrix_bar, annotations_bar, bar_slots)
+    fill_manual(matrix_ck, annotations_ck, ck_slots)
 
     if use_matches:
         program_url = build_program_url(
@@ -1846,14 +1811,12 @@ def make_excel(df_bar, df_ck, annotations,
         fill_schedule_items(
             matrix_bar,
             match_overlap_index,
-            WEEK_LABEL,
             bar_slots,
             activities_overlap_index,
         )
         fill_schedule_items(
             matrix_ck,
             match_overlap_index,
-            WEEK_LABEL,
             ck_slots,
             activities_overlap_index,
         )
@@ -1863,6 +1826,12 @@ def make_excel(df_bar, df_ck, annotations,
 
     if add_activities_sheet and not df_activities.empty:
         matrix_activities_calendar = build_activities_calendar_matrix(df_activities)
+
+    # Korte weeklabels zijn uitsluitend voor de weergave in Excel.
+    if WEEK_LABEL == "short":
+        short_labels = {f"{y}-W{w:02d}": f"Week {w}" for y, w in weeks_pairs}
+        matrix_bar = matrix_bar.rename(columns=short_labels)
+        matrix_ck = matrix_ck.rename(columns=short_labels)
 
     bio = io.BytesIO()
 
