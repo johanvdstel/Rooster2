@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # ===== versie =======================
 #
-__version__ = "3.6.8"
+__version__ = "3.6.8.1"
 # Selectie van Excel-tabbladen in Streamlit
 # ====================================
 #
@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 
 import pandas as pd
 import requests
-import streamlit as st
+import  as st
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -1822,19 +1822,53 @@ def make_excel(df_bar, df_ck, annotations,
 # Streamlit UI
 # ====================================
 
-st.set_page_config(page_title=f"CKC Rooster generator v{__version__}", page_icon="🗓️", layout="centered")
-st.markdown("<h1 style='text-align:center;margin-bottom:0'>CKC Rooster generator</h1>", unsafe_allow_html=True)
-st.markdown(f"<h5 style='text-align:center;margin-top:0.25rem;color:#666'>versie {__version__}</h5>", unsafe_allow_html=True)
-st.caption("Sportlink → Excel · vaste instellingen (Europe/Amsterdam), weekoffset=-1, gefilterd vanaf huidige week")
+st.set_page_config(
+    page_title=f"CKC Rooster generator v{__version__}",
+    page_icon="🗓️",
+    layout="centered",
+)
+
+st.markdown(
+    f"""
+    <style>
+    .ckc-heading {{
+        text-align: center;
+        line-height: 1.2;
+    }}
+    .ckc-heading h1 {{
+        font-size: 1.7rem;
+        margin: 0;
+        padding: 0;
+    }}
+    .ckc-version {{
+        font-size: 0.85rem;
+        opacity: 0.75;
+    }}
+    @media (max-width: 640px) {{
+        [data-testid="stMainBlockContainer"],
+        [data-testid="stAppViewContainer"] .block-container {{
+            padding-top: 3.25rem;
+        }}
+        [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"],
+        [data-testid="stAppViewContainer"] .block-container [data-testid="stVerticalBlock"] {{
+            gap: 0.4rem;
+        }}
+    }}
+    </style>
+    <div class="ckc-heading">
+        <h1>CKC Rooster generator</h1>
+        <div class="ckc-version">versie {__version__}</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 st.markdown("**Excel-tabbladen**")
-add_bar_sheet = st.checkbox("Barrooster", value=True)
-add_ck_sheet = st.checkbox("CK rooster", value=True)
+add_bar_sheet = st.checkbox("Bar rooster", value=True)
+add_ck_sheet = st.checkbox("CommissieKamer rooster", value=True)
 add_activities_sheet = st.checkbox("Activiteiten", value=True)
 has_roster = add_bar_sheet or add_ck_sheet
 has_selection = has_roster or add_activities_sheet
-
-st.divider()
 
 days_ahead = int(
     st.number_input(
@@ -1843,16 +1877,31 @@ days_ahead = int(
         max_value=365,
         value=DEFAULT_DAYS_AHEAD,
         step=1,
-        help=(
-            "Aantal dagen waarvoor vrijwilligersdiensten, wedstrijden "
-            "en verenigingsactiviteiten worden opgehaald en weergegeven."
-        ),
+        help="Aantal dagen om diensten, wedstrijden en activiteiten op te halen.",
     )
 )
 
-use_dropbox = st.checkbox("Handmatige input via DropBox meenemen", value=True, disabled=not has_roster)
-use_matches = st.checkbox("Wedstrijdinfo toevoegen", value=True, disabled=not has_roster)
-use_overrides = st.checkbox("Gebruik Afgeschermd overrides uit DropBox", value=True, disabled=not has_roster)
+st.markdown(
+    '<hr style="border: 0; border-top: 1px solid currentColor; '
+    'opacity: 0.2; margin: 0.2rem 0;">',
+    unsafe_allow_html=True,
+)
+
+use_dropbox = st.checkbox(
+    "Handmatige invoer uit Dropbox",
+    value=True,
+    disabled=not has_roster,
+)
+use_matches = st.checkbox(
+    "Wedstrijdinfo toevoegen",
+    value=True,
+    disabled=not has_roster,
+)
+use_overrides = st.checkbox(
+    "Afgeschermd-overrides uit Dropbox",
+    value=True,
+    disabled=not has_roster,
+)
 use_activities = st.checkbox(
     "Verenigingsagenda toevoegen",
     value=True,
@@ -1860,10 +1909,10 @@ use_activities = st.checkbox(
     help="Toont activiteiten als regel in de Bar- en CK-roosters.",
 )
 
-if st.checkbox("Toon Sportlink fetch logging (debug modus)", key="debug_fetch"):
+if st.checkbox("Sportlink-logboek (debugmodus)", key="debug_fetch"):
     st.cache_data.clear()
     debug_fetch = True
-    st.info("Debug modus actief (cache uitgeschakeld)")
+    st.info("Debugmodus actief (cache uitgeschakeld)")
 else:
     debug_fetch = False
 
