@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 
 import pandas as pd
 import requests
-import  as st
+import streamlit as st
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
