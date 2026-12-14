@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # ===== versie =======================
 #
-__version__ = "3.6.8.1"
+__version__ = "3.6.8.2"
 # Selectie van Excel-tabbladen in Streamlit
 # ====================================
 #
@@ -1851,7 +1851,7 @@ st.markdown(
         }}
         [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"],
         [data-testid="stAppViewContainer"] .block-container [data-testid="stVerticalBlock"] {{
-            gap: 0.4rem;
+            gap: 0.65rem;
         }}
     }}
     </style>
@@ -1883,7 +1883,7 @@ days_ahead = int(
 
 st.markdown(
     '<hr style="border: 0; border-top: 1px solid currentColor; '
-    'opacity: 0.2; margin: 0.2rem 0;">',
+    'opacity: 0.2; margin: 0.45rem 0;">',
     unsafe_allow_html=True,
 )
 
