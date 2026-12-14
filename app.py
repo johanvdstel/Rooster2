@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 # ===== versie =======================
 #
-__version__ = "3.6.7.7"
-# Jaarovergang in de roosterweken
+__version__ = "3.6.8"
+# Selectie van Excel-tabbladen in Streamlit
 # ====================================
 #
 # ====================================
@@ -1702,17 +1702,25 @@ def make_excel(df_bar, df_ck, annotations,
                use_overrides=True,
                use_activities=True,
                add_activities_sheet=True,
-               stats: Optional[dict] = None):
+               stats: Optional[dict] = None,
+               *,
+               add_bar_sheet=True,
+               add_ck_sheet=True):
+    if not (add_bar_sheet or add_ck_sheet or add_activities_sheet):
+        raise ValueError("Selecteer minstens één tabblad.")
+
     if stats is None:
         stats = new_sportlink_stats()
 
-    matrix_activities_calendar = None
-
+    has_roster = add_bar_sheet or add_ck_sheet
+    use_activities = has_roster and use_activities
     slot_warnings = []
     placement_warnings = []
-    fetch_debug_lines = []
+    override_warnings = []
+    override_error = None
+    override_debug = []
 
-    df_activities, activities_overlap_index, activities_fetch_debug = prepare_activities(
+    df_activities, activities_overlap_index, fetch_debug_lines = prepare_activities(
         use_activities=use_activities,
         add_activities_sheet=add_activities_sheet,
         days_ahead=days_ahead,
@@ -1720,78 +1728,28 @@ def make_excel(df_bar, df_ck, annotations,
         debug=debug_fetch,
         stats=stats,
     )
-    fetch_debug_lines.extend(activities_fetch_debug)
 
-    # Bar behoudt bestaande dynamische slotlogica.
-    # Alleen Bar-diensten kunnen eventuele aanvullende barslots veroorzaken.
-    bar_slots, slot_warnings = merge_custom_slots_into_defaults(
-        [df_bar],
-        BAR_DEFAULT_SLOTS,
-        df_activities if use_activities else None,
-    )
-
-    # CK heeft een volledig eigen, vaste slotstructuur.
-    # Sportlink CK-diensten worden via overlap in deze slots geplaatst,
-    # maar kunnen geen nieuwe CK-slots creëren.
-    ck_slots = {
-        day: list(slots)
-        for day, slots in CK_DEFAULT_SLOTS.items()
-    }
-
-    weeks_pairs, week_mondays = compute_weeks(
-        days_ahead=days_ahead,
-        tz_str=TZ,
-    )
-
-    matrix_bar = build_roster_matrix(
-        bar_slots,
-        None,
-        weeks_pairs,
-        week_mondays,
-        TZ,
-    )
-
-    matrix_ck = build_roster_matrix(
-        ck_slots,
-        ["Zaterdag"],
-        weeks_pairs,
-        week_mondays,
-        TZ,
-    )
-
-    warn_bar = fill_names(matrix_bar, df_bar, bar_slots)
-    warn_ck = fill_names(matrix_ck, df_ck, ck_slots)
-    placement_warnings.extend(warn_bar)
-    placement_warnings.extend(warn_ck)
-
-    override_warnings = []
-    override_error = None
-    override_debug = []
-
-    if use_overrides:
-        overrides, override_warnings, override_error, override_debug = load_afgeschermd_overrides_from_dropbox(debug_fetch)
-
-        override_debug.extend(
-            apply_afgeschermd_overrides(matrix_bar, overrides, "bar", debug_fetch)
+    rosters = []
+    if add_bar_sheet:
+        bar_slots, slot_warnings = merge_custom_slots_into_defaults(
+            [df_bar],
+            BAR_DEFAULT_SLOTS,
+            df_activities if use_activities else None,
         )
-        override_debug.extend(
-            apply_afgeschermd_overrides(matrix_ck, overrides, "ck", debug_fetch)
+        rosters.append(("BarRooster", "bar", df_bar, bar_slots, None))
+    if add_ck_sheet:
+        rosters.append(("CommissieKamer", "ck", df_ck, CK_DEFAULT_SLOTS, ["Zaterdag"]))
+
+    if has_roster:
+        weeks_pairs, week_mondays = compute_weeks(days_ahead=days_ahead, tz_str=TZ)
+
+    if has_roster and use_overrides:
+        overrides, override_warnings, override_error, override_debug = (
+            load_afgeschermd_overrides_from_dropbox(debug_fetch)
         )
 
-    annotations_bar = [
-        a for a in annotations
-        if a.get("location") == "bar"
-    ]
-
-    annotations_ck = [
-        a for a in annotations
-        if a.get("location") == "ck"
-    ]
-
-    fill_manual(matrix_bar, annotations_bar, bar_slots)
-    fill_manual(matrix_ck, annotations_ck, ck_slots)
-
-    if use_matches:
+    match_overlap_index = {}
+    if has_roster and use_matches:
         program_url = build_program_url(
             days_ahead,
             DEFAULT_CLIENT_ID,
@@ -1803,49 +1761,35 @@ def make_excel(df_bar, df_ck, annotations,
         )
         program_json, program_fetch_debug = http_get_json(program_url, debug_fetch, stats)
         fetch_debug_lines.extend(program_fetch_debug)
-        df_program = normalize_program(program_json, TZ)
-        df_program = filter_from_current_week(df_program, TZ)
-
+        df_program = filter_from_current_week(normalize_program(program_json, TZ), TZ)
         match_overlap_index = build_match_index_for_overlap(df_program)
 
-        fill_schedule_items(
-            matrix_bar,
-            match_overlap_index,
-            bar_slots,
-            activities_overlap_index,
-        )
-        fill_schedule_items(
-            matrix_ck,
-            match_overlap_index,
-            ck_slots,
-            activities_overlap_index,
-        )
-
-    matrix_bar = prune_empty_subrows(matrix_bar)
-    matrix_ck = prune_empty_subrows(matrix_ck)
-
-    if add_activities_sheet and not df_activities.empty:
-        matrix_activities_calendar = build_activities_calendar_matrix(df_activities)
-
-    # Korte weeklabels zijn uitsluitend voor de weergave in Excel.
-    if WEEK_LABEL == "short":
-        short_labels = {f"{y}-W{w:02d}": f"Week {w}" for y, w in weeks_pairs}
-        matrix_bar = matrix_bar.rename(columns=short_labels)
-        matrix_ck = matrix_ck.rename(columns=short_labels)
-
     bio = io.BytesIO()
-
     with pd.ExcelWriter(bio, engine="openpyxl") as writer:
-        matrix_bar.to_excel(writer, sheet_name="BarRooster")
-        ws_bar = writer.sheets["BarRooster"]
-        ws_bar.delete_cols(4)
-        format_sheet(ws_bar, matrix_bar, bar_slots, TZ)
+        for sheet_name, location, duties, slots, roster_days in rosters:
+            matrix = build_roster_matrix(slots, roster_days, weeks_pairs, week_mondays, TZ)
+            placement_warnings.extend(fill_names(matrix, duties, slots))
+            if use_overrides:
+                override_debug.extend(
+                    apply_afgeschermd_overrides(matrix, overrides, location, debug_fetch)
+                )
+            fill_manual(matrix, [a for a in annotations if a.get("location") == location], slots)
+            if use_matches or use_activities:
+                fill_schedule_items(matrix, match_overlap_index, slots, activities_overlap_index)
 
-        matrix_ck.to_excel(writer, sheet_name="CommissieKamer")
-        ws_ck = writer.sheets["CommissieKamer"]
-        ws_ck.delete_cols(4)
-        format_sheet(ws_ck, matrix_ck, ck_slots, TZ)
+            matrix = prune_empty_subrows(matrix)
+            if WEEK_LABEL == "short":
+                short_labels = {f"{y}-W{w:02d}": f"Week {w}" for y, w in weeks_pairs}
+                matrix = matrix.rename(columns=short_labels)
 
+            matrix.to_excel(writer, sheet_name=sheet_name)
+            ws = writer.sheets[sheet_name]
+            ws.delete_cols(4)
+            format_sheet(ws, matrix, slots, TZ)
+
+        matrix_activities_calendar = (
+            build_activities_calendar_matrix(df_activities) if add_activities_sheet else None
+        )
         if matrix_activities_calendar is not None:
             sheet_name = "Activiteiten"
 
@@ -1857,7 +1801,10 @@ def make_excel(df_bar, df_ck, annotations,
             )
 
             ws_act = writer.sheets[sheet_name]
-            format_activities_calendar_sheet(ws_act, matrix_activities_calendar, TZ)
+            if matrix_activities_calendar.empty:
+                ws_act["A1"] = "Geen activiteiten gevonden in de gekozen periode."
+            else:
+                format_activities_calendar_sheet(ws_act, matrix_activities_calendar, TZ)
 
     bio.seek(0)
     return (
@@ -1880,6 +1827,15 @@ st.markdown("<h1 style='text-align:center;margin-bottom:0'>CKC Rooster generator
 st.markdown(f"<h5 style='text-align:center;margin-top:0.25rem;color:#666'>versie {__version__}</h5>", unsafe_allow_html=True)
 st.caption("Sportlink → Excel · vaste instellingen (Europe/Amsterdam), weekoffset=-1, gefilterd vanaf huidige week")
 
+st.markdown("**Excel-tabbladen**")
+add_bar_sheet = st.checkbox("Barrooster", value=True)
+add_ck_sheet = st.checkbox("CK rooster", value=True)
+add_activities_sheet = st.checkbox("Activiteiten", value=True)
+has_roster = add_bar_sheet or add_ck_sheet
+has_selection = has_roster or add_activities_sheet
+
+st.divider()
+
 days_ahead = int(
     st.number_input(
         "Aantal dagen vooruit",
@@ -1894,11 +1850,15 @@ days_ahead = int(
     )
 )
 
-add_activities_sheet = st.checkbox("Toon activiteiten kalender", value=True)
-use_dropbox = st.checkbox("Handmatige input via DropBox meenemen", value=True)
-use_matches = st.checkbox("Wedstrijdinfo toevoegen", value=True)
-use_overrides = st.checkbox("Gebruik Afgeschermd overrides uit DropBox", value=True)
-use_activities = st.checkbox("Verenigingsagenda toevoegen", value=True)
+use_dropbox = st.checkbox("Handmatige input via DropBox meenemen", value=True, disabled=not has_roster)
+use_matches = st.checkbox("Wedstrijdinfo toevoegen", value=True, disabled=not has_roster)
+use_overrides = st.checkbox("Gebruik Afgeschermd overrides uit DropBox", value=True, disabled=not has_roster)
+use_activities = st.checkbox(
+    "Verenigingsagenda toevoegen",
+    value=True,
+    disabled=not has_roster,
+    help="Toont activiteiten als regel in de Bar- en CK-roosters.",
+)
 
 if st.checkbox("Toon Sportlink fetch logging (debug modus)", key="debug_fetch"):
     st.cache_data.clear()
@@ -1907,38 +1867,36 @@ if st.checkbox("Toon Sportlink fetch logging (debug modus)", key="debug_fetch"):
 else:
     debug_fetch = False
 
-if st.button("Genereer rooster", use_container_width=True):
+if not has_selection:
+    st.info("Selecteer minstens één tabblad.")
+
+if st.button("Genereer rooster", use_container_width=True, disabled=not has_selection):
     try:
         with st.spinner("Ophalen en bouwen…"):
             sportlink_stats = new_sportlink_stats()
             fetch_debug_lines = []
 
-            urls_bar = build_urls(
-                BAR_CODES,
-                days_ahead,
-                DEFAULT_CLIENT_ID,
-                weekoffset=WEEK_OFFSET,
-                fields=FIELDS,
-            )
-            urls_ck = build_urls(
-                CK_CODES,
-                days_ahead,
-                DEFAULT_CLIENT_ID,
-                weekoffset=WEEK_OFFSET,
-                fields=FIELDS,
-            )
-
-            all_bar, fetch_debug_bar = fetch_all(urls_bar, debug_fetch, sportlink_stats)
-            all_ck, fetch_debug_ck = fetch_all(urls_ck, debug_fetch, sportlink_stats)
-
-            fetch_debug_lines.extend(fetch_debug_bar)
-            fetch_debug_lines.extend(fetch_debug_ck)
-
-            df_bar = filter_from_current_week(normalize_dataframe(all_bar, TZ), TZ)
-            df_ck = filter_from_current_week(normalize_dataframe(all_ck, TZ), TZ)
+            roster_data = {}
+            for selected, location, codes in (
+                (add_bar_sheet, "bar", BAR_CODES),
+                (add_ck_sheet, "ck", CK_CODES),
+            ):
+                if selected:
+                    urls = build_urls(
+                        codes,
+                        days_ahead,
+                        DEFAULT_CLIENT_ID,
+                        weekoffset=WEEK_OFFSET,
+                        fields=FIELDS,
+                    )
+                    duties, fetch_debug = fetch_all(urls, debug_fetch, sportlink_stats)
+                    fetch_debug_lines.extend(fetch_debug)
+                    roster_data[location] = filter_from_current_week(
+                        normalize_dataframe(duties, TZ), TZ
+                    )
 
             manual_text = ""
-            if use_dropbox:
+            if has_roster and use_dropbox:
                 direct = _ensure_dropbox_direct(DROPBOX_INPUT_URL)
                 try:
                     manual_text = session.get(direct, timeout=30).text
@@ -1957,8 +1915,8 @@ if st.button("Genereer rooster", use_container_width=True):
                 override_debug,
                 make_excel_fetch_debug,
             ) = make_excel(
-                df_bar,
-                df_ck,
+                roster_data.get("bar"),
+                roster_data.get("ck"),
                 annotations,
                 days_ahead=days_ahead,
                 use_matches=use_matches,
@@ -1966,6 +1924,8 @@ if st.button("Genereer rooster", use_container_width=True):
                 use_activities=use_activities,
                 add_activities_sheet=add_activities_sheet,
                 stats=sportlink_stats,
+                add_bar_sheet=add_bar_sheet,
+                add_ck_sheet=add_ck_sheet,
             )
 
             fetch_debug_lines.extend(make_excel_fetch_debug)
