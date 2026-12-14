@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 # ===== versie =======================
 #
-__version__ = "3.6.8.2"
+__version__ = "3.6.8.3"
 # Selectie van Excel-tabbladen in Streamlit
 # ====================================
 #
@@ -1863,6 +1863,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+st.markdown('<div style="height: 0.75rem" aria-hidden="true"></div>', unsafe_allow_html=True)
 st.markdown("**Excel-tabbladen**")
 add_bar_sheet = st.checkbox("Bar rooster", value=True)
 add_ck_sheet = st.checkbox("CommissieKamer rooster", value=True)
@@ -1870,6 +1871,8 @@ add_activities_sheet = st.checkbox("Activiteiten", value=True)
 has_roster = add_bar_sheet or add_ck_sheet
 has_selection = has_roster or add_activities_sheet
 
+st.markdown('<div style="height: 0.75rem" aria-hidden="true"></div>', unsafe_allow_html=True)
+st.markdown("**Opties**")
 days_ahead = int(
     st.number_input(
         "Aantal dagen vooruit",
@@ -1879,12 +1882,6 @@ days_ahead = int(
         step=1,
         help="Aantal dagen om diensten, wedstrijden en activiteiten op te halen.",
     )
-)
-
-st.markdown(
-    '<hr style="border: 0; border-top: 1px solid currentColor; '
-    'opacity: 0.2; margin: 0.45rem 0;">',
-    unsafe_allow_html=True,
 )
 
 use_dropbox = st.checkbox(
@@ -1919,6 +1916,7 @@ else:
 if not has_selection:
     st.info("Selecteer minstens één tabblad.")
 
+st.markdown('<div style="height: 0.75rem" aria-hidden="true"></div>', unsafe_allow_html=True)
 if st.button("Genereer rooster", use_container_width=True, disabled=not has_selection):
     try:
         with st.spinner("Ophalen en bouwen…"):
