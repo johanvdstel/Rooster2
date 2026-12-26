@@ -94,6 +94,7 @@ class JaarwisselingTests(unittest.TestCase):
         with patch.object(app, "now_naive_in_tz", return_value=clock), \
              patch.object(app, "now_aware_in_tz", return_value=clock.tz_localize(app.TZ)), \
              patch.object(app, "WEEK_LABEL", week_label), \
+             patch.object(app, "temporary_bar_saturday_active", return_value=False), \
              patch.object(app, "http_get_json", side_effect=fixture_http), \
              patch.object(app, "load_afgeschermd_overrides_from_dropbox",
                           return_value=(overrides, [], None, [])):
@@ -170,3 +171,4 @@ class JaarwisselingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
