@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 # ===== versie =======================
 #
-__version__ = "3.6.8.4"
-# Tijdelijke zaterdagtijden Barrooster t/m 2 januari 2027
+__version__ = "3.6.8.5"
+# Tijdelijke zaterdagtijden: behoud vroege en late slot en geplande diensten
 # ====================================
 #
 # ====================================
@@ -111,7 +111,8 @@ BAR_DEFAULT_SLOTS: Dict[str, List[Tuple[str, str]]] = {
 # Tot en met 2 januari heeft het hele Barrooster één tijdelijke zaterdagindeling.
 BAR_TEMPORARY_SATURDAY_UNTIL = "2027-01-02"
 BAR_TEMPORARY_SATURDAY_SLOTS = [
-    ("10:00", "14:00"), ("14:00", "17:00"), ("17:00", "20:00"),
+    ("07:30", "10:00"), ("10:00", "14:00"), ("14:00", "17:00"),
+    ("17:00", "20:00"), ("20:00", "22:30"),
 ]
 
 CK_DEFAULT_SLOTS: Dict[str, List[Tuple[str, str]]] = {
@@ -901,12 +902,13 @@ def merge_custom_slots_into_defaults(
     base_slots: Dict[str, List[Tuple[str, str]]],
     activities_df: Optional[pd.DataFrame] = None,
     *,
-    fixed_days=(),
+    fixed_activity_days=(),
 ) -> Tuple[Dict[str, List[Tuple[str, str]]], List[str]]:
     """
     Haalt custom diensten uit data en voegt ze toe aan base_slots.
     Inclusief chronologisch sorteren, overlapcorrectie en deduplicatie.
-    Voor fixed_days mogen de expliciet vastgelegde slots niet worden uitgebreid.
+    Voor fixed_activity_days creëren activiteiten geen extra tijdslot.
+    Geplande vrijwilligersdiensten mogen op iedere dag extra slots opleveren.
     Retourneert: (nieuwe_slots, warnings)
     """
     warnings = []
@@ -927,7 +929,7 @@ def merge_custom_slots_into_defaults(
             t_from = str(r.get("Tijd vanaf") or "").strip()
             t_to = str(r.get("Tijd tot") or "").strip()
 
-            if not d or not t_from or not t_to or d in fixed_days:
+            if not d or not t_from or not t_to:
                 continue
 
             if d not in slots:
@@ -977,7 +979,7 @@ def merge_custom_slots_into_defaults(
             d = r.get("Dag")
             t = str(r.get("Tijd") or "").strip()
 
-            if not d or not t or d in fixed_days:
+            if not d or not t or d in fixed_activity_days:
                 continue
 
             if d not in slots:
@@ -1761,7 +1763,7 @@ def make_excel(df_bar, df_ck, annotations,
             [df_bar],
             bar_default_slots(temporary_saturday),
             df_activities if use_activities else None,
-            fixed_days=("Zaterdag",) if temporary_saturday else (),
+            fixed_activity_days=("Zaterdag",) if temporary_saturday else (),
         )
         rosters.append(("BarRooster", "bar", df_bar, bar_slots, None))
     if add_ck_sheet:
@@ -2053,4 +2055,5 @@ if st.button("Genereer rooster", use_container_width=True, disabled=not has_sele
         st.error(f"Fout bij ophalen gegevens: {e}")
     except Exception as e:
         st.error(f"Er ging iets mis: {e}")
+
 

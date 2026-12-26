@@ -24,9 +24,12 @@ Verhoog bij iedere wijziging van `app.py` het vierdelige versienummer
 GitHub Actions controleert bij pull requests en pushes naar `main` of het nieuwe versienummer hoger is.
 
 Tot en met 2 januari 2027 hanteert de generator voor alle zaterdagen in
-het Barrooster 10:00–14:00, 14:00–17:00 en 17:00–20:00. De tijdelijke indeling
+het Barrooster 07:30–10:00, 10:00–14:00, 14:00–17:00, 17:00–20:00 en
+20:00–22:30, ook als het vroegste of laatste tijdslot leeg is. De tijdelijke indeling
 is gebaseerd op de lokale generatiedatum (Europe/Amsterdam). Vanaf 3 januari
 2027 kiest de generator vanzelf weer de gebruikelijke zaterdagtijden. De
 Commissiekamer en alle andere weekdagen blijven ongewijzigd. De tijdelijke
-zaterdagtijden worden niet uitgebreid door andere Sportlink-diensten of
-activiteiten; brongegevens worden niet aangepast.
+zaterdagtijden kunnen zoals gebruikelijk worden uitgebreid door geplande
+Sportlink-diensten; activiteiten creëren op de tijdelijke zaterdagen geen extra
+tijdslot. Brongegevens worden niet aangepast.
+

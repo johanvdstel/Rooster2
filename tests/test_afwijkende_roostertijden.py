@@ -12,7 +12,8 @@ NORMAL = (
     ("07:30", "10:00"), ("10:00", "12:30"), ("12:30", "15:00"),
     ("15:00", "17:30"), ("17:30", "20:00"), ("20:00", "22:30"),
 )
-SPECIAL = (("10:00", "14:00"), ("14:00", "17:00"), ("17:00", "20:00"))
+SPECIAL = (("07:30", "10:00"), ("10:00", "14:00"), ("14:00", "17:00"),
+           ("17:00", "20:00"), ("20:00", "22:30"))
 DATES = ("2026-12-26", "2027-01-02", "2027-01-09")
 
 
@@ -54,33 +55,33 @@ def saturday_slots(sheet, col):
 
 
 class AfwijkendeRoostertijdenTests(unittest.TestCase):
-    def make_workbook(self, today, labels, *, temporary, bar_only=False):
+    def make_workbook(self, today, labels, *, temporary, bar_only=False, dates=DATES, days_ahead=22):
         if temporary:
             bar = [duty(date, start, end, name)
-                   for date in DATES
+                   for date in dates
                    for start, end, name in [
                        ("10:00", "14:00", f"Dienst A {date}"),
                        ("14:00", "17:00", "Afgeschermd"),
                        ("17:00", "20:00", f"Dienst C {date}"),
-                       ("07:30", "10:00", f"Buiten openingstijd {date}")]]
+                       ("07:30", "10:00", f"Vroege dienst {date}")]]
             activities = [
                 activity("2027-01-02", "17:00", "Activiteit C"),
                 activity("2027-01-02", "00:00", "Hele dag", True),
-                activity("2027-01-02", "21:00", "Buiten openingstijd"),
+                activity("2027-01-02", "23:00", "Buiten openingstijd"),
             ]
         else:
-            bar = [duty(date, "07:30", "10:00", f"Normaal-{date}") for date in DATES]
+            bar = [duty(date, "07:30", "10:00", f"Normaal-{date}") for date in dates]
             activities = [activity("2027-01-09", "11:00", "Normale activiteit")]
-        ck = [duty(date, "07:30", "10:00", f"CK-{date}") for date in DATES]
+        ck = [duty(date, "07:30", "10:00", f"CK-{date}") for date in dates]
         matches = [match("2027-01-02", "14:00", "Wedstrijd B")]
         manual = "\n".join(
             f"{date} {start} {loc} {name}"
-            for date in DATES for start, loc, name in [
+            for date in dates for start, loc, name in [
                 ("10:00", "bar", "Notitie A"), ("14:00", "bar", "Notitie B"),
                 ("17:00", "bar", "Notitie C"), ("07:30", "bar", "Normale notitie"),
                 ("07:30", "ck", "CK-notitie")]
         )
-        overrides = {(date, "14:00", "bar"): [f"Dienst B {date}"] for date in DATES}
+        overrides = {(date, "14:00", "bar"): [f"Dienst B {date}"] for date in dates}
 
         def fake_http(url, debug=False, stats=None):
             path = urlparse(url).path
@@ -101,17 +102,13 @@ class AfwijkendeRoostertijdenTests(unittest.TestCase):
             bar_df = app.filter_from_current_week(app.normalize_dataframe(bar, app.TZ), app.TZ)
             ck_df = app.filter_from_current_week(app.normalize_dataframe(ck, app.TZ), app.TZ)
             result = app.make_excel(
-                bar_df, ck_df, app.parse_manual_text(manual), days_ahead=22,
+                bar_df, ck_df, app.parse_manual_text(manual), days_ahead=days_ahead,
                 add_ck_sheet=not bar_only, add_activities_sheet=not bar_only,
             )
         workbook = load_workbook(result[0])
         self.addCleanup(workbook.close)
         self.assertEqual(result[1], [])  # geen extra zaterdagdiensten
-        if temporary:
-            self.assertTrue(result[2])  # onplaatsbare vroege diensten worden gemeld
-            self.assertTrue(all("Buiten openingstijd" in warning for warning in result[2]))
-        else:
-            self.assertEqual(result[2], [])
+        self.assertEqual(result[2], [])  # geen geplande diensten verloren
         return workbook
 
     def check_temporary_export(self, today, labels, expected_dates, *, bar_only=False):
@@ -121,17 +118,19 @@ class AfwijkendeRoostertijdenTests(unittest.TestCase):
             with self.subTest(date=date):
                 slots = saturday_slots(bar, col)
                 self.assertEqual(tuple(slots), SPECIAL)
-                self.assertIn(f"Dienst A {date}", slots[SPECIAL[0]])
-                self.assertIn(f"Dienst B {date}", slots[SPECIAL[1]])
-                self.assertIn(f"Dienst C {date}", slots[SPECIAL[2]])
-                self.assertIn("Notitie A", slots[SPECIAL[0]])
-                self.assertIn("Notitie B", slots[SPECIAL[1]])
-                self.assertIn("Notitie C", slots[SPECIAL[2]])
-                self.assertNotIn("Normale notitie", slots[SPECIAL[0]])
+                self.assertIn(f"Vroege dienst {date}", slots[SPECIAL[0]])
+                self.assertIn(f"Dienst A {date}", slots[SPECIAL[1]])
+                self.assertIn(f"Dienst B {date}", slots[SPECIAL[2]])
+                self.assertIn(f"Dienst C {date}", slots[SPECIAL[3]])
+                self.assertIn("Normale notitie", slots[SPECIAL[0]])
+                self.assertIn("Notitie A", slots[SPECIAL[1]])
+                self.assertIn("Notitie B", slots[SPECIAL[2]])
+                self.assertIn("Notitie C", slots[SPECIAL[3]])
+                self.assertEqual(slots[SPECIAL[4]], [])  # zichtbaar, ook zonder bezetting
                 if date == "2027-01-02":
                     self.assertIn("📅 Hele dag", slots[SPECIAL[0]])
-                    self.assertIn("14:00: Wedstrijd B", slots[SPECIAL[1]])
-                    self.assertIn("17:00: Activiteit C", slots[SPECIAL[2]])
+                    self.assertIn("14:00: Wedstrijd B", slots[SPECIAL[2]])
+                    self.assertIn("17:00: Activiteit C", slots[SPECIAL[3]])
         # Ook lege toekomstige weken moeten precies dezelfde drie tijdslots hebben.
         for col in range(4, bar.max_column + 1):
             self.assertEqual(tuple(saturday_slots(bar, col)), SPECIAL)
@@ -159,6 +158,31 @@ class AfwijkendeRoostertijdenTests(unittest.TestCase):
         self.assertIn("Normale notitie", saturday_slots(bar, 5)[NORMAL[0]])
         self.assertNotIn("Notitie B", [v for vals in saturday_slots(bar, 5).values() for v in vals])
 
+    def test_vroege_diensten_januari_en_februari(self):
+        dates = ("2027-01-16", "2027-01-23", "2027-01-30", "2027-02-06", "2027-02-13")
+        workbook = self.make_workbook(
+            "2026-12-26 12:00", "short", temporary=True, dates=dates, days_ahead=60
+        )
+        bar = workbook["BarRooster"]
+        for date in dates:
+            header = "Week " + str(pd.Timestamp(date).isocalendar().week)
+            col = next(cell.column for cell in bar[1] if cell.value == header)
+            slots = saturday_slots(bar, col)
+            self.assertEqual(tuple(slots), SPECIAL)
+            self.assertIn(f"Vroege dienst {date}", slots[SPECIAL[0]])
+            self.assertEqual(slots[SPECIAL[-1]], [])
+
+    def test_automatisch_extra_slot_voor_geplande_dienst(self):
+        source = app.normalize_dataframe([
+            duty("2027-01-16", "06:30", "07:30", "Extra vroege dienst")
+        ], app.TZ)
+        slots, _ = app.merge_custom_slots_into_defaults(
+            [source], app.bar_default_slots(temporary=True),
+            fixed_activity_days=("Zaterdag",),
+        )
+        self.assertEqual(slots["Zaterdag"][0], ("06:30", "07:30"))
+        self.assertEqual(tuple(slots["Zaterdag"][1:]), SPECIAL)
+
     def test_normale_tijden_na_uitzonderingsweek(self):
         workbook = self.make_workbook("2027-01-04 12:00", "short", temporary=False, bar_only=True)
         self.assertEqual(workbook.sheetnames, ["BarRooster"])
@@ -169,3 +193,4 @@ class AfwijkendeRoostertijdenTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
