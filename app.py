@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 # ===== versie =======================
 #
-__version__ = "3.6.8.3"
-# Selectie van Excel-tabbladen in Streamlit
+__version__ = "3.6.8.4"
+# Tijdelijke zaterdagtijden Barrooster t/m 2 januari 2027
 # ====================================
 #
 # ====================================
@@ -107,6 +107,13 @@ BAR_DEFAULT_SLOTS: Dict[str, List[Tuple[str, str]]] = {
     "Zondag":    [("10:00", "12:30"), ("12:30", "15:00")],
 }
 
+# De peildatum is de lokale datum waarop het rooster wordt gegenereerd.
+# Tot en met 2 januari heeft het hele Barrooster één tijdelijke zaterdagindeling.
+BAR_TEMPORARY_SATURDAY_UNTIL = "2027-01-02"
+BAR_TEMPORARY_SATURDAY_SLOTS = [
+    ("10:00", "14:00"), ("14:00", "17:00"), ("17:00", "20:00"),
+]
+
 CK_DEFAULT_SLOTS: Dict[str, List[Tuple[str, str]]] = {
     "Zaterdag": [
         ("07:30", "10:00"),
@@ -141,6 +148,18 @@ def now_naive_in_tz(tz_str: str) -> pd.Timestamp:
 
 def now_aware_in_tz(tz_str: str) -> pd.Timestamp:
     return pd.Timestamp(datetime.now(ZoneInfo(tz_str)))
+
+
+def temporary_bar_saturday_active() -> bool:
+    return now_naive_in_tz(TZ).normalize() <= pd.Timestamp(BAR_TEMPORARY_SATURDAY_UNTIL)
+
+
+def bar_default_slots(temporary=None):
+    if temporary is None:
+        temporary = temporary_bar_saturday_active()
+    if temporary:
+        return {**BAR_DEFAULT_SLOTS, "Zaterdag": BAR_TEMPORARY_SATURDAY_SLOTS}
+    return BAR_DEFAULT_SLOTS
 
 
 def month_short_nl(m: int) -> str:
@@ -735,12 +754,13 @@ def normalize_activities(data, tz_str: str) -> pd.DataFrame:
     return df[["Datum", "Dag", "Tijd", "ISO_Year", "Week", "Activiteit", "Date", "IsAllDay"]]
 
 
-def parse_manual_text(text: str):
+def parse_manual_text(text: str, *, temporary_saturday=None):
     entries = []
     if not text:
         return entries
 
     now_aw = now_aware_in_tz(TZ)
+    bar_slots = bar_default_slots(temporary_saturday)
     monday_aw = (now_aw - pd.Timedelta(days=int(now_aw.weekday()))).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
@@ -776,7 +796,7 @@ def parse_manual_text(text: str):
         day_name = DAYS_NL[int(dt_aw.weekday())]
 
         if location == "bar":
-            applicable_slots = BAR_DEFAULT_SLOTS
+            applicable_slots = bar_slots
         else:
             applicable_slots = CK_DEFAULT_SLOTS
 
@@ -880,10 +900,13 @@ def merge_custom_slots_into_defaults(
     df_list,
     base_slots: Dict[str, List[Tuple[str, str]]],
     activities_df: Optional[pd.DataFrame] = None,
+    *,
+    fixed_days=(),
 ) -> Tuple[Dict[str, List[Tuple[str, str]]], List[str]]:
     """
     Haalt custom diensten uit data en voegt ze toe aan base_slots.
     Inclusief chronologisch sorteren, overlapcorrectie en deduplicatie.
+    Voor fixed_days mogen de expliciet vastgelegde slots niet worden uitgebreid.
     Retourneert: (nieuwe_slots, warnings)
     """
     warnings = []
@@ -904,7 +927,7 @@ def merge_custom_slots_into_defaults(
             t_from = str(r.get("Tijd vanaf") or "").strip()
             t_to = str(r.get("Tijd tot") or "").strip()
 
-            if not d or not t_from or not t_to:
+            if not d or not t_from or not t_to or d in fixed_days:
                 continue
 
             if d not in slots:
@@ -954,7 +977,7 @@ def merge_custom_slots_into_defaults(
             d = r.get("Dag")
             t = str(r.get("Tijd") or "").strip()
 
-            if not d or not t:
+            if not d or not t or d in fixed_days:
                 continue
 
             if d not in slots:
@@ -1705,7 +1728,8 @@ def make_excel(df_bar, df_ck, annotations,
                stats: Optional[dict] = None,
                *,
                add_bar_sheet=True,
-               add_ck_sheet=True):
+               add_ck_sheet=True,
+               temporary_saturday=None):
     if not (add_bar_sheet or add_ck_sheet or add_activities_sheet):
         raise ValueError("Selecteer minstens één tabblad.")
 
@@ -1731,10 +1755,13 @@ def make_excel(df_bar, df_ck, annotations,
 
     rosters = []
     if add_bar_sheet:
+        if temporary_saturday is None:
+            temporary_saturday = temporary_bar_saturday_active()
         bar_slots, slot_warnings = merge_custom_slots_into_defaults(
             [df_bar],
-            BAR_DEFAULT_SLOTS,
+            bar_default_slots(temporary_saturday),
             df_activities if use_activities else None,
+            fixed_days=("Zaterdag",) if temporary_saturday else (),
         )
         rosters.append(("BarRooster", "bar", df_bar, bar_slots, None))
     if add_ck_sheet:
@@ -1920,6 +1947,8 @@ st.markdown('<div style="height: 0.75rem" aria-hidden="true"></div>', unsafe_all
 if st.button("Genereer rooster", use_container_width=True, disabled=not has_selection):
     try:
         with st.spinner("Ophalen en bouwen…"):
+            # Leg de keuze vast bij de start, ook als het ophalen over middernacht loopt.
+            temporary_saturday = temporary_bar_saturday_active()
             sportlink_stats = new_sportlink_stats()
             fetch_debug_lines = []
 
@@ -1951,7 +1980,7 @@ if st.button("Genereer rooster", use_container_width=True, disabled=not has_sele
                     manual_text = ""
                     st.warning("Dropbox handmatige input kon niet worden opgehaald.")
 
-            annotations = parse_manual_text(manual_text)
+            annotations = parse_manual_text(manual_text, temporary_saturday=temporary_saturday)
 
             (
                 xlsx,
@@ -1973,6 +2002,7 @@ if st.button("Genereer rooster", use_container_width=True, disabled=not has_sele
                 stats=sportlink_stats,
                 add_bar_sheet=add_bar_sheet,
                 add_ck_sheet=add_ck_sheet,
+                temporary_saturday=temporary_saturday,
             )
 
             fetch_debug_lines.extend(make_excel_fetch_debug)
@@ -2023,3 +2053,4 @@ if st.button("Genereer rooster", use_container_width=True, disabled=not has_sele
         st.error(f"Fout bij ophalen gegevens: {e}")
     except Exception as e:
         st.error(f"Er ging iets mis: {e}")
+
